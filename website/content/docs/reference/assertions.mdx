@@ -22,7 +22,7 @@ Both are top-level, non-suspending functions in `com.bernaferrari.kmpwright.core
 - The condition is evaluated immediately, then after 20, 50, 100 and 100 ms, then every 250 ms.
 - A condition that throws `KmpwrightException` (for example a strict-mode violation or "is not a checkbox") counts as not holding and is retried. Other exceptions propagate.
 - After the timeout, the matcher throws `KmpwrightAssertionError`, a Kotlin `AssertionError` (not a `KmpwrightException`), so test runners report a failed assertion. Its `cause` is the last `KmpwrightException`, if any. Waits that are not assertions (`waitFor`, `waitForURL`…) keep throwing `KmpwrightTimeoutException`.
-- The timeout is checked between attempts, so one slow attempt can overrun it.
+- One deadline covers all attempts and delays. The matcher rejects late results even if the browser continues executing a script.
 
 Failure message format:
 

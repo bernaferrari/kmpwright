@@ -93,6 +93,8 @@ class PlaywrightParityBrowserTest {
         }
     }
 
+    @Test fun sharedLocatorContract() = bothModes { page, _ -> verifyLocatorContract(page) }
+
     private fun nativeOnly(block: suspend (Page) -> Unit) {
         assumeTrue("Set KMPWRIGHT_TEST_CHROME for real browser contracts", hybrid != null)
         runBlocking {

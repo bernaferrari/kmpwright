@@ -7,6 +7,29 @@ plugins {
     alias(libs.plugins.maven.publish)
 }
 
+// Embed the browser sources in common code so native consumers need no resource loader or Node.
+val embedBrowserRuntime = tasks.register("embedBrowserRuntime") {
+    val source = layout.projectDirectory.dir("src/browserRuntime")
+    val output = layout.buildDirectory.dir("generated/browserRuntime")
+    val scripts = mapOf("PAGE_RUNTIME_JS" to "page.js", "NATIVE_VALUE_SETTER_JS" to "nativeValue.js")
+    inputs.files(scripts.values.map { source.file(it) })
+    outputs.dir(output)
+    doLast {
+        val file = output.get().file("BrowserRuntime.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(buildString {
+            appendLine("package com.bernaferrari.kmpwright.core")
+            scripts.forEach { (name, path) ->
+                val script = source.file(path).asFile.readText().trim()
+                val quotes = "\"".repeat(3)
+                val prefix = "$".repeat(3)
+                require(quotes !in script && prefix !in script) { "Unsupported Kotlin raw string delimiter in $path" }
+                appendLine("internal const val $name: String = $prefix$quotes$script$quotes")
+            }
+        })
+    }
+}
+
 description = "Kotlin Multiplatform browser automation core"
 val releaseSigningRequired = providers.gradleProperty("releaseSigningRequired").map(String::toBoolean).orElse(false)
 
@@ -173,6 +196,7 @@ kotlin {
 
     sourceSets {
         val commonMain = getByName("commonMain") {
+            kotlin.srcDir(embedBrowserRuntime)
             dependencies {
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.encoding)
@@ -185,6 +209,7 @@ kotlin {
         }
 
         val commonTest = getByName("commonTest") {
+            kotlin.srcDir("../tests/browserContracts")
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)

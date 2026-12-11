@@ -290,7 +290,7 @@ public interface ElementFinder {
         pressed: Boolean? = null,
         level: Int? = null,
         includeHidden: Boolean? = null
-    ): Locator = locator(GetBy.role(role, name, null, exact, checked, disabled, expanded, selected, pressed, level, includeHidden))
+    ): Locator = find(GetBy.role(role, name, null, exact, checked, disabled, expanded, selected, pressed, level, includeHidden))
 
     /** Elements by ARIA role whose accessible name matches [name]. */
     public fun getByRole(
@@ -303,43 +303,43 @@ public interface ElementFinder {
         pressed: Boolean? = null,
         level: Int? = null,
         includeHidden: Boolean? = null
-    ): Locator = locator(GetBy.role(role, null, name, false, checked, disabled, expanded, selected, pressed, level, includeHidden))
+    ): Locator = find(GetBy.role(role, null, name, false, checked, disabled, expanded, selected, pressed, level, includeHidden))
 
     /** Elements whose text contains [text]. */
-    public fun getByText(text: String, exact: Boolean = false): Locator = locator(GetBy.text("text", text, exact))
+    public fun getByText(text: String, exact: Boolean = false): Locator = find(GetBy.text("text", text, exact))
 
     /** Elements whose text matches [text]. */
-    public fun getByText(text: Regex): Locator = locator(GetBy.text("text", text))
+    public fun getByText(text: Regex): Locator = find(GetBy.text("text", text))
 
     /** Form controls by their `<label>`, `aria-label` or `aria-labelledby` text. */
-    public fun getByLabel(text: String, exact: Boolean = false): Locator = locator(GetBy.text("label", text, exact))
+    public fun getByLabel(text: String, exact: Boolean = false): Locator = find(GetBy.text("label", text, exact))
 
     /** Form controls whose label matches [text]. */
-    public fun getByLabel(text: Regex): Locator = locator(GetBy.text("label", text))
+    public fun getByLabel(text: Regex): Locator = find(GetBy.text("label", text))
 
     /** Inputs by their `placeholder` attribute. */
-    public fun getByPlaceholder(text: String, exact: Boolean = false): Locator = locator(GetBy.text("placeholder", text, exact))
+    public fun getByPlaceholder(text: String, exact: Boolean = false): Locator = find(GetBy.text("placeholder", text, exact))
 
     /** Inputs whose `placeholder` matches [text]. */
-    public fun getByPlaceholder(text: Regex): Locator = locator(GetBy.text("placeholder", text))
+    public fun getByPlaceholder(text: Regex): Locator = find(GetBy.text("placeholder", text))
 
     /** Images and areas by their `alt` text. */
-    public fun getByAltText(text: String, exact: Boolean = false): Locator = locator(GetBy.text("alt", text, exact))
+    public fun getByAltText(text: String, exact: Boolean = false): Locator = find(GetBy.text("alt", text, exact))
 
     /** Images and areas whose `alt` text matches [text]. */
-    public fun getByAltText(text: Regex): Locator = locator(GetBy.text("alt", text))
+    public fun getByAltText(text: Regex): Locator = find(GetBy.text("alt", text))
 
     /** Elements by their `title` attribute. */
-    public fun getByTitle(text: String, exact: Boolean = false): Locator = locator(GetBy.text("title", text, exact))
+    public fun getByTitle(text: String, exact: Boolean = false): Locator = find(GetBy.text("title", text, exact))
 
     /** Elements whose `title` attribute matches [text]. */
-    public fun getByTitle(text: Regex): Locator = locator(GetBy.text("title", text))
+    public fun getByTitle(text: Regex): Locator = find(GetBy.text("title", text))
 
     /** Elements whose `data-testid` equals [testId]. */
-    public fun getByTestId(testId: String): Locator = locator("testid=$testId")
+    public fun getByTestId(testId: String): Locator = find(GetBy.text("testid", testId, exact = true))
 
     /** Elements whose `data-testid` matches [testId]. */
-    public fun getByTestId(testId: Regex): Locator = locator(GetBy.text("testid", testId))
+    public fun getByTestId(testId: Regex): Locator = find(GetBy.text("testid", testId))
 }
 
 /** Locates elements inside an iframe, like Playwright's `FrameLocator`. */

@@ -1,11 +1,40 @@
 package com.bernaferrari.kmpwright.core
 
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.test.assertFailsWith
 
 class SelectorAndExpectTest {
+    @Test
+    fun `selector chains respect quoted and regex delimiters`() {
+        assertEquals(listOf("text=\"Next >>\"", "button"), splitSelectorChain("text=\"Next >>\" >> button"))
+        assertEquals(listOf("text=/Next >>/i", "button"), splitSelectorChain("text=/Next >>/i >> button"))
+        assertEquals(listOf("text=Don't", "a[title='>>']"), splitSelectorChain("text=Don't >> a[title='>>']"))
+    }
+
+    @Test
+    fun `deadline rejects late synchronous success`() = testBlocking {
+        val locator = TestLocator("p", MockWebViewController { onEval { Thread.sleep(100); "late" } })
+        assertFailsWith<KmpwrightAssertionError> { expect(locator).toHaveText("late", timeoutMs = 30) }
+    }
+
+    @Test
+    fun `deadline cancels suspended reads and preserves caller cancellation`() = testBlocking {
+        val stalled = object : Locator by TestLocator("p") {
+            override suspend fun isVisible(): Boolean = awaitCancellation()
+        }
+        withTimeout(2_000) {
+            assertFailsWith<KmpwrightAssertionError> { expect(stalled).toBeVisible(timeoutMs = 50) }
+            assertFailsWith<TimeoutCancellationException> {
+                withTimeout(50) { expect(stalled).toBeVisible(timeoutMs = 5_000) }
+            }
+        }
+    }
+
     @Test
     fun `runtime implements every public selector engine`() {
         val source = BaseLocator.helpersJsSource()

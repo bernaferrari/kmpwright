@@ -328,12 +328,6 @@ internal abstract class BasePage protected constructor(
         get() = snapshotRefs.value
         set(value) { snapshotRefs.value = value }
 
-    // Console messages and page errors: bounded histories that survive navigations. Each entry
-    // carries the main-frame document generation it was reported in (PageMessageFilter.SinceNavigation).
-    private val consoleHistory = PageMessageHistory<ConsoleMessage>(MAX_CONSOLE_MESSAGES)
-    private val pageErrorHistory = PageMessageHistory<PageError>(MAX_CONSOLE_MESSAGES)
-    private val documentGeneration = atomic(0L)
-
     // Action Policy System
     private val actionPolicy = atomic<ActionPolicy?>(null)
     private val policyConfirmCallback = atomic<(suspend (ActionType, String?) -> Boolean)?>(null)
@@ -1381,43 +1375,9 @@ internal abstract class BasePage protected constructor(
         }
     }
 
-    override val clipboard: Clipboard = object : Clipboard {
-        override suspend fun readText(): String? = clipboardRead()
-        override suspend fun writeText(text: String) = clipboardWrite(text)
-    }
-
-    /** Reads the clipboard; returns null when the page is not allowed to read it. */
-    private suspend fun clipboardRead(): String? {
+    override val clipboard: Clipboard = PageClipboard { script ->
         checkPolicy(ActionType.Clipboard, currentPageUrl())
-        val result = evaluateInternal("""
-            (async function() {
-                try { return await navigator.clipboard.readText(); }
-                catch (e) { return null; }
-            })()
-        """.trimIndent(), config.timeouts.default)
-        return result.value.takeUnless { result.type == "null" || result.type == "undefined" }
-    }
-
-    private suspend fun clipboardWrite(text: String) {
-        checkPolicy(ActionType.Clipboard, currentPageUrl())
-        val result = evaluateInternal("""
-            (async function() {
-                var text = ${jsStringLiteral(text)};
-                try { await navigator.clipboard.writeText(text); return true; }
-                catch (e) {
-                    var ta = document.createElement('textarea');
-                    ta.value = text;
-                    ta.style.position = 'fixed';
-                    ta.style.opacity = '0';
-                    (document.body || document.documentElement).appendChild(ta);
-                    ta.select();
-                    var ok = false;
-                    try { ok = document.execCommand('copy'); } finally { ta.remove(); }
-                    return ok;
-                }
-            })()
-        """.trimIndent(), config.timeouts.default)
-        if (result.type == "boolean" && result.value == "false") throw KmpwrightException("The page could not write to the clipboard")
+        evaluateInternal(script, config.timeouts.default)
     }
 
     // ------------------------------------------------------------------ storage state
@@ -1521,37 +1481,20 @@ internal abstract class BasePage protected constructor(
             url.startsWith("file://")
     }
 
-    override fun consoleMessages(filter: PageMessageFilter): List<ConsoleMessage> =
-        consoleHistory.read(filter, documentGeneration.value)
+    override fun consoleMessages(filter: PageMessageFilter) = sinks.consoleMessages(filter)
+    override fun pageErrors(filter: PageMessageFilter) = sinks.pageErrors(filter)
+    override fun clearConsoleMessages() = sinks.clearConsoleMessages()
+    override fun clearPageErrors() = sinks.clearPageErrors()
 
-    override fun pageErrors(filter: PageMessageFilter): List<String> =
-        pageErrorHistory.read(filter, documentGeneration.value).map { it.text }
-
-    override fun clearConsoleMessages() = consoleHistory.clear()
-
-    override fun clearPageErrors() = pageErrorHistory.clear()
-
-    /**
-     * Called by platform layers to report a console message. The message is emitted to
-     * [PageEvents.console] and kept in a bounded history (the last [MAX_CONSOLE_MESSAGES]) for [consoleMessages].
-     */
     internal fun reportConsoleMessage(message: ConsoleMessage) {
-        if (closed.value) return
-        consoleHistory.add(message, documentGeneration.value)
-        sinks.consoleSink.tryEmit(message)
+        if (!closed.value) sinks.reportConsoleMessage(message)
     }
 
-    /** Uncaught exception or unhandled rejection: [PageEvents.pageError] and [pageErrors]. */
     internal fun reportPageError(error: PageError) {
-        if (closed.value) return
-        pageErrorHistory.add(error, documentGeneration.value)
-        sinks.pageErrorSink.tryEmit(error)
+        if (!closed.value) sinks.reportPageError(error)
     }
 
-    /** A new main-frame document committed: starts the [PageMessageFilter.SinceNavigation] window. */
-    internal fun markDocumentCommitted() {
-        documentGeneration.incrementAndGet()
-    }
+    internal fun markDocumentCommitted() = sinks.markDocumentCommitted()
 
     internal fun reportDownload(download: Download) {
         sinks.downloadSink.tryEmit(download)
@@ -1803,24 +1746,4 @@ internal fun cookieMatchesUrl(cookie: Cookie, url: String): Boolean {
     val path = "/" + url.substringAfter("://").substringAfter('/', "").substringBefore('?').substringBefore('#')
     val cookiePath = cookie.path.ifEmpty { "/" }
     return cookiePath == "/" || path == cookiePath || path.startsWith(cookiePath.trimEnd('/') + "/")
-}
-
-/** Lock-free bounded history; entries are tagged with the document generation they arrived in. */
-private class PageMessageHistory<T>(private val capacity: Int) {
-    private class Entry<T>(val value: T, val generation: Long)
-    private val entries = atomic<PersistentList<Entry<T>>>(persistentListOf())
-
-    fun add(value: T, generation: Long) {
-        while (true) {
-            val before = entries.value
-            val trimmed = if (before.size >= capacity) before.removingAt(0) else before
-            if (entries.compareAndSet(before, trimmed.adding(Entry(value, generation)))) return
-        }
-    }
-
-    fun read(filter: PageMessageFilter, currentGeneration: Long): List<T> = entries.value
-        .filter { filter == PageMessageFilter.All || it.generation == currentGeneration }
-        .map { it.value }
-
-    fun clear() { entries.value = persistentListOf() }
 }

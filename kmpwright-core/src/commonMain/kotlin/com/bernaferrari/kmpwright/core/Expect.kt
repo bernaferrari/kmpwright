@@ -1,6 +1,7 @@
 package com.bernaferrari.kmpwright.core
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -98,13 +99,7 @@ public class LocatorAssertions internal constructor(
         }
     }
 
-    private suspend fun currentValue(): String? {
-        val value = queryElement(BaseLocator.INPUT_VALUE_JS, Read.Value)
-        if (value != null && value.startsWith("__kmpwright_not_an_input__")) {
-            throw KmpwrightException("Not an <input>, <textarea> or <select> element: $locator")
-        }
-        return value
-    }
+    private suspend fun currentValue(): String? = queryElement(BaseLocator.INPUT_VALUE_JS, Read.Value)
 
     private suspend fun currentAttribute(name: String): String? =
         queryElement("return el.getAttribute(${jsStringLiteral(name)});", Read.Attribute, name)
@@ -249,23 +244,27 @@ private suspend fun retryUntil(timeoutMs: Long, subject: String, negated: Boolea
     val started = TimeSource.Monotonic.markNow()
     var lastError: Throwable? = null
     var attempt = 0
-    while (true) {
-        val outcome = try {
-            condition().also { lastError = null }
-        } catch (error: KmpwrightException) {
-            lastError = error
-            null
+    // One deadline covers bridge calls as well as polling. Check the clock after a
+    // synchronous read too, since a blocked dispatcher can delay the timeout callback.
+    val matched = withTimeoutOrNull(timeoutMs) {
+        while (started.elapsedNow().inWholeMilliseconds < timeoutMs) {
+            val outcome = try {
+                condition().also { lastError = null }
+            } catch (error: KmpwrightException) {
+                lastError = error
+                null
+            }
+            if (started.elapsedNow().inWholeMilliseconds >= timeoutMs) break
+            if (outcome != null && outcome != negated) return@withTimeoutOrNull true
+            delay(POLL_MS[minOf(attempt++, POLL_MS.lastIndex)])
         }
-        // A negated assertion holds when the condition is false; a throwing condition holds neither way.
-        if (outcome != null && outcome != negated) return
-        val elapsed = started.elapsedNow().inWholeMilliseconds
-        if (elapsed >= timeoutMs) {
-            val detail = lastError?.message?.let { " (last error: $it)" }.orEmpty()
-            throw KmpwrightAssertionError(
-                "$subject ${if (negated) "not " else ""}$expectation, but it did not happen within ${timeoutMs}ms$detail",
-                lastError
-            )
-        }
-        delay(minOf(POLL_MS[minOf(attempt++, POLL_MS.lastIndex)], (timeoutMs - elapsed).coerceAtLeast(1)))
+        false
+    }
+    if (matched != true) {
+        val detail = lastError?.message?.let { " (last error: $it)" }.orEmpty()
+        throw KmpwrightAssertionError(
+            "$subject ${if (negated) "not " else ""}$expectation, but it did not happen within ${timeoutMs}ms$detail",
+            lastError
+        )
     }
 }

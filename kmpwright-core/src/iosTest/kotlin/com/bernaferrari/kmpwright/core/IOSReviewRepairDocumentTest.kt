@@ -12,6 +12,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlin.test.*
 
 class IOSReviewRepairDocumentTest {
+    @Test fun sharedLocatorContract() = runWebKitTest {
+        requireWebKitDocuments()
+        IOSPage(IOSWebViewController()).use { verifyLocatorContract(it) }
+    }
+
     @Test fun storage_restores_literal_keys_and_clears_empty_maps_in_a_real_document() = runWebKitTest {
         requireWebKitDocuments()
         val controller = IOSWebViewController()

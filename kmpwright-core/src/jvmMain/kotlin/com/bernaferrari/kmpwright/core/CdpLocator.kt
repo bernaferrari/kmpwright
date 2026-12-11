@@ -242,7 +242,7 @@ internal class CdpLocator(
     }
 
     override suspend fun evaluateJavaScriptAsync(script: String): String? {
-        if (selector.split(">>").any { it.trim().startsWith("role=") }) controller.prepareAccessibilitySnapshot()
+        if (splitSelectorChain(selector).any { it.trim().startsWith("role=") }) controller.prepareAccessibilitySnapshot()
         return controller.evaluateJavaScriptAsync(script)
     }
 }

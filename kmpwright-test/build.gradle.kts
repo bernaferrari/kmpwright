@@ -20,6 +20,8 @@ android {
         testInstrumentationRunnerArguments["waitForActivitiesToComplete"] = "false"
     }
 
+    sourceSets.getByName("androidTest").kotlin.directories.add("../tests/browserContracts")
+
     buildTypes {
         debug {
             isMinifyEnabled = false

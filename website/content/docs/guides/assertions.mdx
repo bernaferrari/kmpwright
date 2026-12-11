@@ -1,6 +1,6 @@
 ---
 title: Assertions
-description: Web-first expect(locator) and expect(page) assertions that retry until they pass or time out with a KmpwrightTimeoutException.
+description: Web-first expect(locator) and expect(page) assertions that retry until they pass or time out with a KmpwrightAssertionError.
 ---
 
 ```kotlin
@@ -16,16 +16,16 @@ expect(page.locator("li.todo")).toHaveCount(3)
 
 `expect` is a top-level function in `com.bernaferrari.kmpwright.core`. It takes a `Locator` or a `Page` and returns `LocatorAssertions` or `PageAssertions`. Every matcher is a `suspend` function that re-checks the live page until the expectation holds or the timeout expires.
 
-Playwright: same names and semantics as `@playwright/test`'s `expect`, with two differences: a failure throws `KmpwrightTimeoutException` (not an assertion error), and there are no options objects; each matcher takes a trailing `timeoutMs: Long? = null`.
+Pass a deadline to any matcher with the named argument `timeoutMs`. Failed assertions throw `KmpwrightAssertionError`.
 
 ## How retrying works
 
 1. The condition is checked immediately.
 2. If it doesn't hold, KMPwright waits and checks again. The delays between attempts are 20, 50, 100, 100 ms, then 250 ms for every later attempt.
 3. If the condition throws a `KmpwrightException` (for example a strict-mode violation, or `isChecked()` on an element that isn't a checkbox), that attempt counts as "not yet" and is retried. Any other exception propagates immediately.
-4. When the elapsed time reaches the timeout, the assertion throws `KmpwrightTimeoutException`.
+4. When the elapsed time reaches the timeout, the assertion throws `KmpwrightAssertionError`.
 
-The timeout is checked between attempts, so a single slow attempt can run past it.
+The deadline covers browser reads and retry delays. A blocking script may keep running in the browser, but a result that arrives after the deadline cannot pass the assertion.
 
 Locators are resolved on every attempt, so an assertion keeps working when the element is re-rendered or appears later.
 
@@ -45,7 +45,7 @@ There is no `setDefaultTimeout` on `Page`; set defaults through `KmpwrightConfig
 
 ### Failure message
 
-A failed assertion throws `KmpwrightTimeoutException` with this message shape:
+A failed assertion throws `KmpwrightAssertionError` with this message shape:
 
 ```text
 Expected Locator(#status) to have text "Saved", but it did not happen within 30000ms
@@ -59,7 +59,7 @@ When the last attempt threw, the message ends with `(last error: …)` and that 
 Expected Locator(.item) to have text "One", but it did not happen within 30000ms (last error: Strict mode violation: '.item' resolved to 3 elements (…). Use first(), last(), nth() or a more specific selector.)
 ```
 
-`KmpwrightTimeoutException` extends `KmpwrightException`, which extends `Exception`. Test frameworks report it as an error rather than an assertion failure. See [Errors](/docs/reference/errors).
+`KmpwrightAssertionError` extends Kotlin’s `AssertionError`, so test frameworks report an assertion failure. See [Errors](/docs/reference/errors).
 
 ## Negation
 
@@ -95,7 +95,7 @@ All matchers have the signature `suspend fun matcher(…, timeoutMs: Long? = nul
 | `toBeAttached()` | At least one element matches (`count() > 0`). |
 | `toBeEnabled()` | The element is enabled. Retries while no element matches. |
 | `toBeDisabled()` | The element is disabled. Retries while no element matches. |
-| `toBeChecked()` | The checkbox, radio or `aria-checked` element is checked. Indeterminate checkboxes and `aria-checked="mixed"` also count as checked. Retries while the element isn't checkable. |
+| `toBeChecked()` | The checkbox, radio or `aria-checked` element is checked. Native checkboxes use their underlying `checked` property even when indeterminate. An ARIA mixed state does not satisfy this assertion. Retries while the element isn't checkable. |
 | `toBeFocused()` | The element has keyboard focus. |
 | `toBeEditable()` | The element is editable. |
 | `toBeEmpty()` | An element with a `value` property (except `<button>`) has an empty value; any other element has no text after trimming `textContent`. |

@@ -23,7 +23,7 @@ Locators come from any `ElementFinder`: `Page`, `Locator` (scoped to its matches
 
 Every `ElementFinder` (`Page`, `Locator`, `FrameLocator`) has these methods. Each returns a `Locator`; nothing is resolved until you act on it.
 
-| Method | Matches | Selector it builds |
+| Method | Matches | Corresponding selector syntax |
 |---|---|---|
 | `locator(selector)` | Any [selector](#selector-syntax), including refs | as given |
 | `getByRole(role, name, exact, …)` | ARIA role and accessible name | `role=…[name=…]` |
@@ -36,7 +36,9 @@ Every `ElementFinder` (`Page`, `Locator`, `FrameLocator`) has these methods. Eac
 | `getByTestId(String)` / `getByTestId(Regex)` | `data-testid` attribute | `testid=…` |
 | `frameLocator(selector)` | Elements inside an iframe | see [Dialogs and frames](/docs/guides/dialogs-and-frames) |
 
-Text matching is the same for all `String` finders:
+Finder strings are literal. For example, `getByText("/Save/")` searches for the slashes too, and `getByText("Next >>")` treats both angle brackets as text. Use `getByText(Regex("Save"))` for a pattern. A scoped label lookup only returns controls in that scope.
+
+Text matching follows these rules.
 
 - Default: case-insensitive substring, with whitespace collapsed (`"sign in"` matches `Sign   In now`).
 - `exact = true`: the whole whitespace-normalised string, case-sensitive.
@@ -204,7 +206,7 @@ Queries run once and return. They don't auto-wait, except where noted. To wait f
 | `isVisible()` | Non-empty box and `visibility` not `hidden`/`collapse` | `false` |
 | `isHidden()` | `!isVisible()` | `true` |
 | `isEnabled()` / `isDisabled()` | Not `:disabled` and no `aria-disabled="true"` on it or an ancestor | throws |
-| `isChecked()` | Checkbox/radio state or `aria-checked` (`mixed` counts as checked); throws for other elements | throws |
+| `isChecked()` | Native `checked` property or `aria-checked="true"`. ARIA mixed returns false. Throws for other elements | throws |
 | `isEditable()` | Enabled, a fillable element, not `readonly`/`aria-readonly` | throws |
 | `isFocused()` | Element is the active element of its document or shadow root | `false` |
 | `waitFor(state, timeoutMs)` | Waits until the first match is `Attached`, `Detached`, `Visible` (default) or `Hidden` | waits |

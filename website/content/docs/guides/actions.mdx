@@ -247,7 +247,7 @@ page.locator("#newsletter").uncheck(force = true)
 
 `check`, `uncheck` and `setChecked(Boolean)` work on `input[type=checkbox]`, `input[type=radio]` and elements with `aria-checked`:
 
-1. Read the current state (`indeterminate`/`aria-checked="mixed"` counts as checked). Any other element throws `is not a checkbox or radio button`.
+1. Read the native `checked` property independently of `indeterminate`. For ARIA controls, a mixed state requires a click and a subsequent check of the requested state. Any other element throws `is not a checkbox or radio button`.
 2. Return if the element is already in the requested state.
 3. Click it with the given `force` and `timeoutMs`, using the backend's click.
 4. Read the state again. If it did not change, throw `Clicking … did not check it`.

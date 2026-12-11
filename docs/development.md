@@ -2,6 +2,12 @@
 
 Contributor setup and verification commands. For library usage, see the [README](../README.md).
 
+## Browser runtime and locator tests
+
+Edit the JavaScript sources in `kmpwright-core/src/browserRuntime`. Gradle embeds them in common Kotlin code through `embedBrowserRuntime`. No runtime resources need to be copied into an app. CI checks the JavaScript syntax with Node.
+
+Add portable regression cases to `tests/browserContracts/LocatorContract.kt`. The same function runs in Chrome with both input modes, in Android instrumentation, and in the iOS app host. The test method is named `sharedLocatorContract` on each platform.
+
 ## Verify changes
 
 ```bash

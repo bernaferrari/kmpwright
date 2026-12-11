@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.bernaferrari.kmpwright.core.Browser
+import com.bernaferrari.kmpwright.core.verifyLocatorContract
 import com.bernaferrari.kmpwright.core.BrowserContext
 import com.bernaferrari.kmpwright.core.Cookie
 import com.bernaferrari.kmpwright.core.DialogResponse
@@ -183,6 +184,9 @@ class KmpwrightInstrumentedTest {
             if (this::browser.isInitialized) browser.dispose()
         }
     }
+
+    @Test
+    fun sharedLocatorContract() = runPageTest { verifyLocatorContract(page) }
 
     @Test
     fun testUpstreamDomContractsInWebView() = runPageTest {

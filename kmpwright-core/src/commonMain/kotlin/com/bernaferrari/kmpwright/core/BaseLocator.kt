@@ -43,8 +43,16 @@ internal abstract class BaseLocator(
     // their position when another selector is appended.
     private var querySteps: List<String> = selectorStepsOf(selector) + listOfNotNull(filterOptions?.let { filterStep(it) })
 
+    /** Called only on a newly created finder, before it is returned to its caller. */
+    internal fun useFinderStep(parent: BaseLocator?, step: String) {
+        querySteps = parent?.querySteps.orEmpty() + step
+    }
+
     private fun filterStep(options: FilterOptions): String {
-        fun field(name: String, value: String?) = value?.let { "$name:${jsStringLiteral(it)}" }
+        fun field(name: String, value: String?) = value?.let {
+            val encoded = jsStringLiteral(it)
+            if (options.regex) "$name:$encoded" else "$name:{literal:$encoded}"
+        }
         fun steps(name: String, value: String?) = value?.let { "$name:$it" }
         return listOfNotNull(
             field("hasText", options.hasText), field("hasNotText", options.hasNotText),
@@ -450,7 +458,7 @@ internal abstract class BaseLocator(
         val started = TimeSource.Monotonic.markNow()
         // Like every other action, wait for the element to be attached before inspecting it.
         waitFor(SelectorState.Attached, timeout)
-        val current = checkedState() ?: throw KmpwrightException("Element $displayName is not a checkbox or radio button")
+        val current = checkedState()
         if (current == checked) return@inputAction
         if (!checked && evalOnElement("return el.tagName === 'INPUT' && String(el.type).toLowerCase() === 'radio';", true) == "true") {
             throw KmpwrightException("Cannot uncheck radio button $displayName; check another option in its group instead")
@@ -461,12 +469,13 @@ internal abstract class BaseLocator(
         }
     }
 
-    /** True/false for checkbox-like elements, null when the element is not checkable. */
+    /** ARIA mixed is neither requested boolean. Native indeterminate is independent of checked. */
     private suspend fun checkedState(): Boolean? =
-        when (evalOnElement("var c = H.checkedState(el); return c === null ? 'none' : String(c);", requireElement = true)) {
-            "true", "mixed" -> true
+        when (evalOnElement("return H.checkedState(el, true);", requireElement = true)) {
+            "true" -> true
             "false" -> false
-            else -> null
+            "mixed" -> null
+            else -> throw KmpwrightException("Element $displayName is not a checkbox or radio button")
         }
 
     override suspend fun selectOption(value: String, force: Boolean, timeoutMs: Long?) = selectOption(listOf(value), force, timeoutMs)
@@ -575,9 +584,7 @@ internal abstract class BaseLocator(
     /** Playwright `inputValue`: `<input>`, `<textarea>` or `<select>` (or a `<label>` of one); throws otherwise. */
     override suspend fun inputValue(): String? {
         requireDomExtraction()
-        val value = evalWhenAttached(INPUT_VALUE_JS, "inputValue")
-        if (value == NOT_AN_INPUT) throw KmpwrightException("Cannot read the input value of '$displayName': not an <input>, <textarea> or <select> element")
-        return value
+        return evalWhenAttached(INPUT_VALUE_JS, "inputValue")
     }
 
     /**
@@ -643,11 +650,7 @@ internal abstract class BaseLocator(
 
     override suspend fun isDisabled(): Boolean = !isEnabled()
 
-    override suspend fun isChecked(): Boolean {
-        val state = evalOnElement("var c = H.checkedState(el); return c === null ? 'none' : String(c);", requireElement = true)
-        if (state == "none") throw KmpwrightException("Element $displayName is not a checkbox or radio button")
-        return state == "true" || state == "mixed"
-    }
+    override suspend fun isChecked(): Boolean = checkedState() == true
 
     override suspend fun isFocused(): Boolean =
         evalOnElement("var r = el.getRootNode ? el.getRootNode() : document; return el === (r.activeElement || document.activeElement);") == "true"
@@ -755,7 +758,7 @@ internal abstract class BaseLocator(
 
     override fun filter(hasText: Regex?, hasNotText: Regex?, has: Locator?, hasNot: Locator?): Locator =
         derived(selector, querySteps + filterStep(FilterOptions(
-            hasText = hasText?.let(::jsRegexLiteral), hasNotText = hasNotText?.let(::jsRegexLiteral),
+            regex = true, hasText = hasText?.let(::jsRegexLiteral), hasNotText = hasNotText?.let(::jsRegexLiteral),
             has = has?.let { stepsOf(it, "filter(has)") }, hasNot = hasNot?.let { stepsOf(it, "filter(hasNot)") }
         )))
 
@@ -784,10 +787,10 @@ internal abstract class BaseLocator(
         private val RETRY_BACKOFF_MS = longArrayOf(0, 20, 50, 100, 100, 250, 500)
         internal const val FINAL_PROBE_MARGIN_MS = 50L
         private val WAIT_BACKOFF_MS = longArrayOf(20, 50, 100, 100, 250)
-        private const val NOT_AN_INPUT = "__kmpwright_not_an_input__"
-        /** `el` body returning an input value (Playwright `inputValue` rules) or [NOT_AN_INPUT]. */
+        /** Invalid targets use the runtime error envelope, keeping every string a legal value. */
         internal const val INPUT_VALUE_JS = "var t = el; if (t.tagName === 'LABEL' && t.control) t = t.control; " +
-            "if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && t.tagName !== 'SELECT') return '$NOT_AN_INPUT'; return t.value;"
+            "if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && t.tagName !== 'SELECT') " +
+            "throw new Error('Cannot read the input value: not an <input>, <textarea> or <select> element'); return t.value;"
 
         /** Source of the in-page runtime (installed under a private, non-writable slot). */
         internal fun helpersJsSource(): String = PageHelpers.installScript()
@@ -885,7 +888,8 @@ internal data class FilterOptions(
     val hasNot: String? = null,
     val and: String? = null,
     val or: String? = null,
-    val nth: Int? = null
+    val nth: Int? = null,
+    val regex: Boolean = false
 )
 
 /**
@@ -903,14 +907,6 @@ internal fun parseKeyCombination(spec: String): Pair<String, Set<String>> {
     modifiers.firstOrNull { !it.isModifierKey() }?.let { throw KmpwrightException("Unknown modifier '$it' in key '$spec'") }
     return main to modifiers.toSet()
 }
-
-/** Splits a `>>` selector chain into its trimmed, non-empty parts. */
-internal fun splitSelectorChain(selector: String): List<String> =
-    if (selector.contains(">>")) selector.split(">>").map { it.trim() }.filter { it.isNotEmpty() } else listOf(selector)
-
-/** JavaScript string literals of a selector chain's steps; snapshot refs (`@e3`, `e3`, `ref=e3`) become `ref=@e3`. */
-internal fun selectorStepsOf(selector: String): List<String> =
-    splitSelectorChain(selector).map { jsStringLiteral(parseRef(it)?.let { ref -> "ref=$ref" } ?: it) }
 
 /** Runtime arguments for a synthetic key press of [key] (a key or combination such as `Control+A`). */
 internal fun pressArgsJson(key: String, heldModifiers: Set<String> = emptySet()): JsonObject {
@@ -938,100 +934,5 @@ internal fun keyDescriptorJson(key: String, modifiers: Set<String>): JsonObject 
         put("keyCode", descriptor.keyCode)
         put("charCode", text?.firstOrNull()?.code ?: if (descriptor.key == "Enter") 13 else 0)
         if (text != null) put("text", text) else put("text", JsonNull)
-    }
-}
-
-/**
- * Same-origin frames execute selector helpers against the frame document. `>>` in [selector] separates
- * nested frames (`"#outer >> #inner"`). With [scopeSteps] (a `Locator.frameLocator` call) the first
- * frame is looked up inside that locator's elements.
- */
-internal class BaseFrameLocator(
-    private val controller: WebViewLocatorController,
-    private val selector: String,
-    private val config: KmpwrightConfig,
-    private val scopeSteps: String? = null
-) : FrameLocator {
-
-    internal var policyChecker: (suspend (ActionType) -> Unit)? = null
-    internal var lifetime: kotlinx.coroutines.Deferred<Unit>? = null
-
-    private fun frameSetupJs(): String {
-        val selectors = selector.split(">>").map(String::trim).filter(String::isNotEmpty)
-        return buildString {
-            append("var frame = null; var frameDocument = document; var frameWindow = window;\n")
-            selectors.forEachIndexed { index, frameSelector ->
-                if (index == 0 && scopeSteps != null) {
-                    // Scoped lookup: resolve the owner with the page runtime inside the parent locator.
-                    append("var __H = ${PageHelpers.runtimeExpression};\n")
-                    append("if (!__H) { ${PageHelpers.installScript()}; __H = ${PageHelpers.runtimeExpression}; }\n")
-                    append("if (!__H) return '__kmpwright_frame_error__:KMPwright page runtime is unavailable';\n")
-                    append("var frameMatches = __H.resolveAll(${scopeSteps.removeSuffix("]")}${if (scopeSteps == "[]") "" else ","}${jsStringLiteral(frameSelector)}]);\n")
-                } else {
-                    append("var frameMatches = frameDocument.querySelectorAll(${jsStringLiteral(frameSelector)});\n")
-                }
-                append("if (${config.strictSelectors} && frameMatches.length > 1) return '__kmpwright_frame_error__:Strict frame selector matched multiple elements';\n")
-                append("frame = frameMatches[0] || null;\n")
-                append("if (!frame) return '__kmpwright_frame_error__:Frame not found';\n")
-                append("frameDocument = frame.contentDocument; frameWindow = frame.contentWindow;\n")
-                append("if (!frameDocument) return '__kmpwright_frame_error__:Cross-origin frames require a backend frame session';\n")
-            }
-        }
-    }
-
-    private fun scopedScript(script: String): String = """
-        (function() {
-            ${frameSetupJs()}
-            return (function(window, document) { return $script; })(frameWindow, frameDocument);
-        })()
-    """.trimIndent()
-
-    private fun checkedResult(raw: String?): String? {
-        val result = controller.normalizeJavaScriptResult(raw)
-        if (result?.startsWith("__kmpwright_frame_error__:") == true) {
-            throw KmpwrightException("$selector: ${result.substringAfter(':')}")
-        }
-        return result
-    }
-
-    private val frameController = object : WebViewLocatorController, WebViewCaptureController by controller {
-        override val supportsPromiseEvaluation get() = controller.supportsPromiseEvaluation
-        override fun normalizeJavaScriptResult(raw: String?): String? = raw
-        override fun evaluateJavaScript(script: String, callback: (String?) -> Unit) {
-            controller.evaluateJavaScript(scopedScript(script), callback)
-        }
-        override suspend fun evaluateJavaScriptAsync(script: String): String? =
-            checkedResult(controller.evaluateJavaScriptAsync(scopedScript(script)))
-        override fun injectJavaScript(script: String, callback: ((String?) -> Unit)?) {
-            controller.evaluateJavaScript(scopedScript(script)) { callback?.invoke(it) }
-        }
-    }
-
-    override fun locator(selector: String): Locator = createLocator(selector, null)
-
-    private fun createLocator(selector: String, options: FilterOptions?): Locator =
-        object : BaseLocator(frameController, selector, config, options) {
-            init { policyChecker = this@BaseFrameLocator.policyChecker; lifetime = this@BaseFrameLocator.lifetime }
-            override fun createLocator(newSelector: String, options: FilterOptions?): Locator =
-                this@BaseFrameLocator.createLocator(newSelector, options)
-            override suspend fun evaluateJavaScriptAsync(script: String): String? =
-                frameController.evaluateJavaScriptAsync(script)
-        }
-
-    override fun frameLocator(selector: String): FrameLocator =
-        BaseFrameLocator(controller, listOf(this.selector, selector).filter(String::isNotEmpty).joinToString(" >> "), config, scopeSteps)
-            .also { it.policyChecker = policyChecker; it.lifetime = lifetime }
-
-    private suspend fun inspectFrame(body: String): String? = checkedResult(controller.evaluateJavaScriptAsync("""
-        (function() { ${frameSetupJs()} $body })()
-    """.trimIndent()))
-
-    override suspend fun name(): String? = inspectFrame("return frame ? frame.getAttribute('name') || frame.id || null : null;")
-    override suspend fun url(): String? = inspectFrame("return frame ? frameDocument.location.href : document.location.href;")
-    override suspend fun boundingBox(): Rectangle? {
-        if (!config.allowDomExtraction) throw KmpwrightException("DOM extraction is disabled by KmpwrightConfig.allowDomExtraction")
-        val value = inspectFrame("if (!frame) return null; var r = frame.getBoundingClientRect(); return JSON.stringify({x:r.x,y:r.y,width:r.width,height:r.height});") ?: return null
-        val box = Json.decodeFromString<BaseLocator.BoundingBoxJson>(value)
-        return Rectangle(box.x, box.y, box.width, box.height)
     }
 }

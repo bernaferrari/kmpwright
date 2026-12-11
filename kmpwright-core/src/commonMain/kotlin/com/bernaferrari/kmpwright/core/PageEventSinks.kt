@@ -1,5 +1,8 @@
 package com.bernaferrari.kmpwright.core
 
+import kotlinx.atomicfu.atomic
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,4 +29,60 @@ internal class PageEventSinks : PageEvents {
     override val download: SharedFlow<Download> = downloadSink.asSharedFlow()
     override val fileChooser: SharedFlow<FileChooser> = fileChooserSink.asSharedFlow()
     override val pageError: SharedFlow<PageError> = pageErrorSink.asSharedFlow()
+
+    // Console messages and page errors: bounded histories that survive navigations. Each entry
+    // carries the main-frame document generation it was reported in (PageMessageFilter.SinceNavigation).
+    private val consoleHistory = PageMessageHistory<ConsoleMessage>(BasePage.MAX_CONSOLE_MESSAGES)
+    private val pageErrorHistory = PageMessageHistory<PageError>(BasePage.MAX_CONSOLE_MESSAGES)
+    private val documentGeneration = atomic(0L)
+
+    fun consoleMessages(filter: PageMessageFilter): List<ConsoleMessage> =
+        consoleHistory.read(filter, documentGeneration.value)
+
+    fun pageErrors(filter: PageMessageFilter): List<String> =
+        pageErrorHistory.read(filter, documentGeneration.value).map { it.text }
+
+    fun clearConsoleMessages() = consoleHistory.clear()
+
+    fun clearPageErrors() = pageErrorHistory.clear()
+
+    /**
+     * Called by platform layers to report a console message. The message is emitted to
+     * [PageEvents.console] and kept in a bounded history (the last [BasePage.MAX_CONSOLE_MESSAGES]) for [consoleMessages].
+     */
+    fun reportConsoleMessage(message: ConsoleMessage) {
+        consoleHistory.add(message, documentGeneration.value)
+        consoleSink.tryEmit(message)
+    }
+
+    /** Uncaught exception or unhandled rejection: [PageEvents.pageError] and [pageErrors]. */
+    fun reportPageError(error: PageError) {
+        pageErrorHistory.add(error, documentGeneration.value)
+        pageErrorSink.tryEmit(error)
+    }
+
+    /** A new main-frame document committed: starts the [PageMessageFilter.SinceNavigation] window. */
+    fun markDocumentCommitted() {
+        documentGeneration.incrementAndGet()
+    }
+}
+
+/** Lock-free bounded history; entries are tagged with the document generation they arrived in. */
+private class PageMessageHistory<T>(private val capacity: Int) {
+    private class Entry<T>(val value: T, val generation: Long)
+    private val entries = atomic<PersistentList<Entry<T>>>(persistentListOf())
+
+    fun add(value: T, generation: Long) {
+        while (true) {
+            val before = entries.value
+            val trimmed = if (before.size >= capacity) before.removingAt(0) else before
+            if (entries.compareAndSet(before, trimmed.adding(Entry(value, generation)))) return
+        }
+    }
+
+    fun read(filter: PageMessageFilter, currentGeneration: Long): List<T> = entries.value
+        .filter { filter == PageMessageFilter.All || it.generation == currentGeneration }
+        .map { it.value }
+
+    fun clear() { entries.value = persistentListOf() }
 }

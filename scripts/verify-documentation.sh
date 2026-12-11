@@ -32,7 +32,7 @@ for selector in 'role=' 'label=' 'text=' 'text:' 'exact_text=' 'placeholder=' 'a
 done
 # Every documented selector engine is implemented by the in-page runtime and covered by tests.
 for engine in role label text exact_text placeholder alt title testid xpath; do
-  rg -q "case '$engine'" kmpwright-core/src/commonMain/kotlin/com/bernaferrari/kmpwright/core/PageHelpers.kt || { echo "Selector engine not implemented: $engine" >&2; exit 1; }
+  rg -q "case '$engine'" kmpwright-core/src/browserRuntime/page.js || { echo "Selector engine not implemented: $engine" >&2; exit 1; }
 done
 rg -q 'role=button\[name=' kmpwright-core/src/jvmTest/kotlin/com/bernaferrari/kmpwright/core/SelectorEngineBrowserTest.kt
 rg -q 'getByTestId|getByAltText|getByTitle' kmpwright-core/src/jvmTest/kotlin/com/bernaferrari/kmpwright/core/ConvenienceDslTest.kt

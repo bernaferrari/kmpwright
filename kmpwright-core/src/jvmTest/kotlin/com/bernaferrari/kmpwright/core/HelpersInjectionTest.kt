@@ -59,14 +59,14 @@ class HelpersInjectionTest {
         val controller = MockWebViewController().apply {
             evalHandler = { script ->
                 when {
-                    script.contains("var KEY = ") -> { installed = true; "ok" }
+                    script.contains("function installPageRuntime(") -> { installed = true; "ok" }
                     !installed -> "{\"__kw\":1,\"missing\":1}"
                     else -> "{\"__kw\":1,\"v\":3}"
                 }
             }
         }
         assertEquals(3, TestLocator("li", controller).count())
-        assertEquals(1, controller.executedScripts.count { it.contains("var KEY = ") })
+        assertEquals(1, controller.executedScripts.count { it.contains("function installPageRuntime(") })
     }
 
     @Test

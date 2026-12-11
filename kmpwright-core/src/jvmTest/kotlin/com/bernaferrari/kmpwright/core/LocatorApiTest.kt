@@ -280,6 +280,7 @@ class LocatorApiTest {
 
     @Test
     fun `isChecked returns boolean`() = testBlocking {
+        controller.evalHandler = { if (it.contains("H.checkedState")) "false" else null }
         val checked = locator.isChecked()
         assertFalse(checked)
     }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+for script in kmpwright-core/src/browserRuntime/*.js; do node --check "$script"; done
+
 # KLib target merging must run where every supported target can be compiled.
 # Linux infers unavailable Apple targets from the baseline and can misclassify JS-only declarations.
 if [[ "$(uname -s)" == "Darwin" ]]; then

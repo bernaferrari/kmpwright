@@ -141,8 +141,7 @@ internal object AccessibilitySnapshotEngine {
         val cursorInteractive = options.cursor
         val scopeExpr = options.selector?.let { "'${escapeJsString(it)}'" } ?: "null"
         val scopeParts = options.selector?.let { selector ->
-            selector.split(">>").map { it.trim() }.filter { it.isNotEmpty() }
-                .joinToString(",", "[", "]") { part -> jsStringLiteral(parseRef(part)?.let { "ref=$it" } ?: part) }
+            selectorStepsOf(selector).joinToString(",", "[", "]")
         } ?: "null"
         return """
             var scopeParts = $scopeParts;
