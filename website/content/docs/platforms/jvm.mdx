@@ -131,6 +131,40 @@ Precedence: `websocketUrl` wins over `provider`. With neither set, connecting th
 
 See [Configuration](/docs/reference/configuration#cdpconfig) for every `CdpConfig` field.
 
+### Use a hosted Chrome WebSocket
+
+When you already have a hosted Chrome desktop, set `KMPWRIGHT_CDP_URL` in your environment to its full browser-level `wss://` URL. Keep the URL private, including any query parameters. The [Cloudbrowser virtual browser guide](https://cloudbrowser.tv/virtual-browser) shows where to create a CDP link for its hosted desktop.
+
+```kotlin
+import com.bernaferrari.kmpwright.core.Browser
+import com.bernaferrari.kmpwright.core.CdpConfig
+import com.bernaferrari.kmpwright.core.JvmPlatformContext
+import com.bernaferrari.kmpwright.core.KmpwrightConfig
+import com.bernaferrari.kmpwright.core.expect
+import kotlinx.coroutines.runBlocking
+
+fun main(): Unit = runBlocking {
+    val endpoint = checkNotNull(System.getenv("KMPWRIGHT_CDP_URL")) {
+        "Set KMPWRIGHT_CDP_URL to your browser-level CDP WebSocket URL"
+    }
+    val browser = Browser(JvmPlatformContext(), KmpwrightConfig(cdp = CdpConfig(websocketUrl = endpoint)))
+    try {
+        val page = browser.newPage()
+        try {
+            page.goto("https://kmpwright.vercel.app/docs/platforms/jvm")
+            expect(page.locator("h1")).toHaveText("JVM")
+            println("KMPwright rendered JVM")
+        } finally {
+            page.close()
+        }
+    } finally {
+        browser.close()
+    }
+}
+```
+
+The sample opens and closes one test tab. With an explicit `websocketUrl`, `browser.close()` disconnects the KMPwright client. Manage the running browser through the service that started it.
+
 ### `CloudProvider.AutoConnect`
 
 `CdpConfig(provider = CloudProvider.AutoConnect)` finds a Chrome you started yourself with `--remote-debugging-port`. It reads `DevToolsActivePort` from the default Chrome, Chrome Canary, Chromium and Brave profiles on macOS and Linux, then probes `localhost` ports 9222, 9229 and 9333. If nothing answers: "No running Chrome instance found. Start Chrome with --remote-debugging-port=9222".
